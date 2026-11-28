@@ -77,6 +77,7 @@ async function runElectronMain() {
     backgroundColor: "#00000000",
     webPreferences: {
       preload: path.join(root, "src", "overlay", "overlay-preload.js"),
+      backgroundThrottling: false,
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -127,6 +128,9 @@ async function runElectronMain() {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   }
+
+  const waitForTransform = (expected, label) =>
+    waitFor(`document.getElementById("__pf_follower")?.style.transform === ${JSON.stringify(expected)}`, label);
 
   const checks = [];
   const record = (name) => { checks.push(name); console.log(`  ok  ${name}`); };
@@ -182,9 +186,7 @@ async function runElectronMain() {
 
     // 小数座標が toFixed(2) で丸められること（サブピクセル補間の契約）
     await sendFrame({ visible: true, state: "idle", frame: frameIndex, row, x: 240.567, y: 180.123, scale: 1 });
-    const sub = await readFollower();
-    expectEqual(
-      sub.transform,
+    await waitForTransform(
       "translate3d(240.57px, 180.12px, 0px) translate(-50%, -50%) scale(1)",
       "描画: 小数座標は 2 桁へ丸めて渡る",
     );
@@ -199,6 +201,7 @@ async function runElectronMain() {
   // ── 3. state 切替でシートと寸法が入れ替わる ─────────────────
   {
     await sendFrame({ visible: true, state: "walk", frame: 1, row: 6, x: 100, y: 90, scale: 2 });
+    await waitForTransform("translate3d(100px, 90px, 0px) translate(-50%, -50%) scale(2)", "state切替: 座標と倍率");
     const el = await readFollower();
     expectTrue(el.backgroundImage.includes(walk.sheet), `state切替: walk シートへ差し替わる (${el.backgroundImage})`);
     expectEqual(el.width, `${walk.frame.w}px`, "state切替: 幅が walk の frame.w へ");
@@ -208,7 +211,6 @@ async function runElectronMain() {
       `${-(1 * walk.frame.w)}px ${-(6 * walk.frame.h)}px`,
       "state切替: walk のコマ位置",
     );
-    expectTrue(el.transform.includes("scale(2)"), `state切替: 倍率が反映される (${el.transform})`);
     record(`state切替 idle→walk ${walk.frame.w}x${walk.frame.h}`);
   }
 
@@ -247,6 +249,7 @@ async function runElectronMain() {
   {
     const frame = { visible: true, state: "idle", frame: 2, row: 1, x: 200, y: 150, scale: 1 };
     await sendFrame(frame);
+    await waitForTransform("translate3d(200px, 150px, 0px) translate(-50%, -50%) scale(1)", "キャッシュ検証の初期座標");
     // style 属性の変更回数を数える
     await evalPage(`(() => {
       window.__pfStyleWrites = 0;
