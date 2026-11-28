@@ -16,7 +16,6 @@ concurrency:
 
 env:
   NODE_VERSION: "22.12.0"
-  RUST_WASM_VERSION: "1.96.0"
   CARGO_TERM_COLOR: always
 
 jobs:
@@ -27,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
 
@@ -61,19 +60,67 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Install Rust stable
+      # rust-toolchain.toml pins the compiler, components, and target for reproducible WASM.
+      - name: Install pinned Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install
+          rustc --version
 
       - run: npm ci
       - run: npm test
       - run: npm run test:rust
+
+  ui-render:
+    name: UI render (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+          - macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install X11 input acceptance tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xdotool
+
+      - name: Verify native X11 click-through after bounds changes
+        if: runner.os == 'Linux'
+        run: |
+          PF_X11_SCALE=1 xvfb-run -a -s "-screen 0 1920x1080x24" npm run verify:x11-click-through
+          PF_X11_SCALE=2 xvfb-run -a -s "-screen 0 1920x1080x24" npm run verify:x11-click-through
+
+      # 実 BrowserWindow を描画する gate。Linux は仮想ディスプレイが必要。
+      - name: Render gates (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          xvfb-run -a npm run verify:notification
+          xvfb-run -a npm run verify:overlay-render
+          xvfb-run -a npm run verify:settings-render
+
+      - name: Render gates (Windows / macOS)
+        if: runner.os != 'Linux'
+        shell: bash
+        run: |
+          npm run verify:notification
+          npm run verify:overlay-render
+          npm run verify:settings-render
 
   rust-wasm-artifact:
     name: Rust WASM artifact consistency
@@ -82,21 +129,24 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
-      - name: Install Rust ${{ env.RUST_WASM_VERSION }} with WASM target
+      # rust-toolchain.toml pins the compiler, components, and target for reproducible WASM.
+      - name: Install pinned Rust toolchain with WASM target
         run: |
-          rustup toolchain install ${{ env.RUST_WASM_VERSION }} --profile minimal
-          rustup default ${{ env.RUST_WASM_VERSION }}
-          rustup component add rustfmt
-          rustup target add wasm32-unknown-unknown
+          rustup toolchain install
+          rustc --version
 
       - run: npm ci
       - run: cargo fmt --manifest-path crates/follower_core/Cargo.toml --check
       - run: npm run build:rust
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-rust-wasm
+          path: native/pokefollower_core.wasm
       - name: Verify committed WASM is current
         run: git diff --exit-code -- native/pokefollower_core.wasm
 
@@ -112,22 +162,22 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            command: npm run dist:win -- --dir --publish=never
+            command: npm run dist:win
             platform: win32
             arch: x64
           - os: macos-latest
-            command: npm run dist:mac -- --arm64 --dir --publish=never
+            command: npm run dist:mac -- --arm64 --dir
             platform: darwin
             arch: arm64
           - os: ubuntu-latest
-            command: npm run dist:linux -- --dir --publish=never
+            command: npm run dist:linux -- --dir
             platform: linux
             arch: x64
 
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: npm
@@ -135,3 +185,6 @@ jobs:
       - run: npm ci
       - run: ${{ matrix.command }}
       - run: node scripts/verify-package-smoke.cjs ${{ matrix.platform }} ${{ matrix.arch }}
+      - name: Verify Windows distribution
+        if: matrix.platform == 'win32'
+        run: npm run verify:win-dist
