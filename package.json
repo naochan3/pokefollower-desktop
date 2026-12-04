@@ -59,7 +59,7 @@
     "verify:win-dist": "node scripts/verify-win-distribution.cjs"
   },
   "devDependencies": {
-    "electron": "^45.0.0",
+    "electron": "^45.5.0",
     "electron-builder": "^26.18.0",
     "fast-xml-parser": "^5.12.1",
     "image-size": "^2.1.0",
