@@ -66,7 +66,7 @@
     "vitest": "^5.1.0"
   },
   "optionalDependencies": {
-    "sharp": "^0.35.5"
+    "sharp": "^0.35.6"
   },
   "build": {
     "appId": "com.naochan3.pokefollower",
